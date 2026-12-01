@@ -6,6 +6,7 @@ import { AdminConfig } from '@/lib/admin.types';
 import { getAuthInfoFromCookie } from '@/lib/auth';
 import { getAvailableApiSites, getConfig } from '@/lib/config';
 import { searchFromApi } from '@/lib/downstream';
+import { createSafeSearchFilter } from '@/lib/safe-search';
 import { yellowWords } from '@/lib/yellow';
 
 export const runtime = 'nodejs';
@@ -65,11 +66,15 @@ async function generateSuggestions(config: AdminConfig, query: string, username:
     // 取第一个可用的数据源进行搜索
     const firstSite = apiSites[0];
     const results = await searchFromApi(firstSite, query);
+    const allowed = results.filter((r) =>
+      config.SiteConfig.DisableYellowFilter ||
+      !yellowWords.some((word) => (r.type_name || '').includes(word))
+    );
+    const verified = await createSafeSearchFilter(query)(allowed);
 
     realKeywords = Array.from(
       new Set(
-        results
-          .filter((r: any) => config.SiteConfig.DisableYellowFilter || !yellowWords.some((word: string) => (r.type_name || '').includes(word)))
+        verified
           .map((r: any) => r.title)
           .filter(Boolean)
           .flatMap((title: string) => title.split(/[ -:：·、-]/))

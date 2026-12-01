@@ -341,6 +341,9 @@ dockge/komodo 等 docker compose UI 也有自动更新功能
 | NEXT_PUBLIC_DOUBAN_IMAGE_PROXY      | 自定义豆瓣图片代理 URL                       | url prefix                       | (空)                                                                                                                       |
 | NEXT_PUBLIC_DISABLE_YELLOW_FILTER   | 关闭色情内容过滤                             | true/false                       | false                                                                                                                      |
 | NEXT_PUBLIC_FLUID_SEARCH | 是否开启搜索接口流式输出 | true/ false | true |
+| TMDB_API_READ_TOKEN | 启用全站搜索片名校验（可选，仅服务端） | TMDB API Read Access Token | 空，关闭 |
+
+配置后，服务器将搜索词发送给 TMDB，按其首页搜索结果中的非成人电影和剧集片名（含原名）精确匹配。目录不可用时隐藏未确认的结果。校验对象是片名，不能鉴别采集源的视频内容。
 
 NEXT_PUBLIC_DOUBAN_PROXY_TYPE 选项解释：
 

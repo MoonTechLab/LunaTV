@@ -12,6 +12,11 @@ import {
   getSearchHistory,
   subscribeToDataUpdates,
 } from '@/lib/db.client';
+import {
+  type SearchSession,
+  createSearchSession,
+  preparePlayback,
+} from '@/lib/playback-handoff';
 import { SearchResult } from '@/lib/types';
 
 import PageLayout from '@/components/PageLayout';
@@ -34,12 +39,14 @@ function SearchPageClient() {
   const [showResults, setShowResults] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const eventSourceRef = useRef<EventSource | null>(null);
+  const sessionRef = useRef<SearchSession | null>(null);
+  const onPlay = React.useCallback((url: string) => {
+    if (sessionRef.current) preparePlayback(sessionRef.current, url);
+  }, []);
   const [totalSources, setTotalSources] = useState(0);
   const [completedSources, setCompletedSources] = useState(0);
-  const pendingResultsRef = useRef<SearchResult[]>([]);
-  const flushTimerRef = useRef<number | null>(null);
   const [useFluidSearch, setUseFluidSearch] = useState(true);
+  const resultQuery = searchParams.get('q')?.trim() || '';
   // 聚合卡片 refs 与聚合统计缓存
   const groupRefs = useRef<Map<string, React.RefObject<VideoCardHandle>>>(new Map());
   const groupStatsRef = useRef<Map<string, { douban_id?: number; episodes?: number; source_names: string[] }>>(new Map());
@@ -406,22 +413,14 @@ function SearchPageClient() {
     const query = searchParams.get('q') || '';
     currentQueryRef.current = query.trim();
 
+    let unsubscribe: (() => void) | undefined;
+    let timer: number | undefined;
+    let disposed = false;
     if (query) {
       setSearchQuery(query);
-      // 新搜索：关闭旧连接并清空结果
-      if (eventSourceRef.current) {
-        try { eventSourceRef.current.close(); } catch { }
-        eventSourceRef.current = null;
-      }
       setSearchResults([]);
       setTotalSources(0);
       setCompletedSources(0);
-      // 清理缓冲
-      pendingResultsRef.current = [];
-      if (flushTimerRef.current) {
-        clearTimeout(flushTimerRef.current);
-        flushTimerRef.current = null;
-      }
       setIsLoading(true);
       setShowResults(true);
 
@@ -444,112 +443,52 @@ function SearchPageClient() {
         setUseFluidSearch(currentFluidSearch);
       }
 
+      const yearOrder = viewMode === 'agg' ? filterAgg.yearOrder : filterAll.yearOrder;
+      const displayBatch = (batch: SearchResult[]) =>
+        yearOrder === 'none' ? sortBatchForNoOrder(batch) : batch;
+
       if (currentFluidSearch) {
-        // 流式搜索：打开新的流式连接
-        const es = new EventSource(`/api/search/ws?q=${encodeURIComponent(trimmed)}`);
-        eventSourceRef.current = es;
-
-        es.onmessage = (event) => {
-          if (!event.data) return;
-          try {
-            const payload = JSON.parse(event.data);
-            if (currentQueryRef.current !== trimmed) return;
-            switch (payload.type) {
-              case 'start':
-                setTotalSources(payload.totalSources || 0);
-                setCompletedSources(0);
-                break;
-              case 'source_result': {
-                setCompletedSources((prev) => prev + 1);
-                if (Array.isArray(payload.results) && payload.results.length > 0) {
-                  // 缓冲新增结果，节流刷入，避免频繁重渲染导致闪烁
-                  const activeYearOrder = (viewMode === 'agg' ? (filterAgg.yearOrder) : (filterAll.yearOrder));
-                  const incoming: SearchResult[] =
-                    activeYearOrder === 'none'
-                      ? sortBatchForNoOrder(payload.results as SearchResult[])
-                      : (payload.results as SearchResult[]);
-                  pendingResultsRef.current.push(...incoming);
-                  if (!flushTimerRef.current) {
-                    flushTimerRef.current = window.setTimeout(() => {
-                      const toAppend = pendingResultsRef.current;
-                      pendingResultsRef.current = [];
-                      startTransition(() => {
-                        setSearchResults((prev) => prev.concat(toAppend));
-                      });
-                      flushTimerRef.current = null;
-                    }, 80);
-                  }
-                }
-                break;
-              }
-              case 'source_error':
-                setCompletedSources((prev) => prev + 1);
-                break;
-              case 'complete':
-                setCompletedSources(payload.completedSources || totalSources);
-                // 完成前确保将缓冲写入
-                if (pendingResultsRef.current.length > 0) {
-                  const toAppend = pendingResultsRef.current;
-                  pendingResultsRef.current = [];
-                  if (flushTimerRef.current) {
-                    clearTimeout(flushTimerRef.current);
-                    flushTimerRef.current = null;
-                  }
-                  startTransition(() => {
-                    setSearchResults((prev) => prev.concat(toAppend));
-                  });
-                }
-                setIsLoading(false);
-                try { es.close(); } catch { }
-                if (eventSourceRef.current === es) {
-                  eventSourceRef.current = null;
-                }
-                break;
-            }
-          } catch { }
+        const stream = new EventSource(`/api/search/ws?q=${encodeURIComponent(trimmed)}`);
+        const session = createSearchSession(trimmed, stream);
+        sessionRef.current = session;
+        let pending: SearchResult[] = [];
+        let offset = 0;
+        const flush = () => {
+          timer = undefined;
+          if (!pending.length) return;
+          const batch = pending;
+          pending = [];
+          startTransition(() => setSearchResults(prev => prev.concat(batch)));
         };
-
-        es.onerror = () => {
-          setIsLoading(false);
-          // 错误时也清空缓冲
-          if (pendingResultsRef.current.length > 0) {
-            const toAppend = pendingResultsRef.current;
-            pendingResultsRef.current = [];
-            if (flushTimerRef.current) {
-              clearTimeout(flushTimerRef.current);
-              flushTimerRef.current = null;
-            }
-            startTransition(() => {
-              setSearchResults((prev) => prev.concat(toAppend));
-            });
+        unsubscribe = session.subscribe(({ results, completed, total, done }) => {
+          setTotalSources(total);
+          setCompletedSources(completed);
+          if (results.length > offset) {
+            pending.push(...displayBatch(results.slice(offset)));
+            offset = results.length;
+            if (timer === undefined) timer = window.setTimeout(flush, 80);
           }
-          try { es.close(); } catch { }
-          if (eventSourceRef.current === es) {
-            eventSourceRef.current = null;
+          if (done) {
+            window.clearTimeout(timer);
+            flush();
+            setIsLoading(false);
           }
-        };
+        });
       } else {
-        // 传统搜索：使用普通接口
         fetch(`/api/search?q=${encodeURIComponent(trimmed)}`)
           .then(response => response.json())
           .then(data => {
-            if (currentQueryRef.current !== trimmed) return;
-
-            if (data.results && Array.isArray(data.results)) {
-              const activeYearOrder = (viewMode === 'agg' ? (filterAgg.yearOrder) : (filterAll.yearOrder));
-              const results: SearchResult[] =
-                activeYearOrder === 'none'
-                  ? sortBatchForNoOrder(data.results as SearchResult[])
-                  : (data.results as SearchResult[]);
-
-              setSearchResults(results);
-              setTotalSources(1);
-              setCompletedSources(1);
-            }
-            setIsLoading(false);
+            if (disposed || !Array.isArray(data.results)) return;
+            sessionRef.current = createSearchSession(trimmed, data.results);
+            setSearchResults(displayBatch(data.results));
+            setTotalSources(1);
+            setCompletedSources(1);
           })
           .catch(() => {
-            setIsLoading(false);
+            if (!disposed) setSearchResults([]);
+          })
+          .finally(() => {
+            if (!disposed) setIsLoading(false);
           });
       }
       setShowSuggestions(false);
@@ -560,22 +499,13 @@ function SearchPageClient() {
       setShowResults(false);
       setShowSuggestions(false);
     }
-  }, [searchParams]);
-
-  // 组件卸载时，关闭可能存在的连接
-  useEffect(() => {
     return () => {
-      if (eventSourceRef.current) {
-        try { eventSourceRef.current.close(); } catch { }
-        eventSourceRef.current = null;
-      }
-      if (flushTimerRef.current) {
-        clearTimeout(flushTimerRef.current);
-        flushTimerRef.current = null;
-      }
-      pendingResultsRef.current = [];
+      disposed = true;
+      unsubscribe?.();
+      sessionRef.current = null;
+      window.clearTimeout(timer);
     };
-  }, []);
+  }, [searchParams]);
 
   // 输入框内容变化时触发，显示搜索建议
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -782,6 +712,7 @@ function SearchPageClient() {
                           <div key={`agg-${mapKey}`} className='w-full'>
                             <VideoCard
                               ref={getGroupRef(mapKey)}
+                              onPlay={onPlay}
                               from='search'
                               isAggregate={true}
                               title={title}
@@ -791,8 +722,8 @@ function SearchPageClient() {
                               source_names={source_names}
                               douban_id={douban_id}
                               query={
-                                searchQuery.trim() !== title
-                                  ? searchQuery.trim()
+                                resultQuery !== title
+                                  ? resultQuery
                                   : ''
                               }
                               type={type}
@@ -814,6 +745,7 @@ function SearchPageClient() {
                         >
                           <VideoCard
                             id={item.id}
+                            onPlay={onPlay}
                             title={item.title}
                             poster={item.poster}
                             episodes={item.episodes.length}
@@ -821,8 +753,8 @@ function SearchPageClient() {
                             source_name={item.source_name}
                             douban_id={item.douban_id}
                             query={
-                              searchQuery.trim() !== item.title
-                                ? searchQuery.trim()
+                              resultQuery !== item.title
+                                ? resultQuery
                                 : ''
                             }
                             year={item.year}

@@ -21,6 +21,7 @@ import {
   saveSkipConfig,
   subscribeToDataUpdates,
 } from '@/lib/db.client';
+import { takePlayback } from '@/lib/playback-handoff';
 import { SearchResult } from '@/lib/types';
 import { getVideoResolutionFromM3u8, processImageUrl } from '@/lib/utils';
 
@@ -710,6 +711,7 @@ function PlayPageClient() {
       }
     };
 
+    let unsubscribe: (() => void) | undefined;
     const initAll = async () => {
       if (!currentSource && !currentId && !videoTitle && !searchTitle) {
         setError('缺少必要参数');
@@ -724,7 +726,13 @@ function PlayPageClient() {
           : '🔍 正在搜索播放源...'
       );
 
-      let sourcesInfo = await fetchSourcesData(searchTitle || videoTitle);
+      // 后续批次只更新换源列表，不覆盖当前线路、集数或播放进度。
+      const playback = takePlayback(searchParams, setAvailableSources);
+      if (playback) {
+        unsubscribe = playback.unsubscribe;
+        setAvailableSources(playback.sources);
+      }
+      let sourcesInfo = playback?.sources ?? (await fetchSourcesData(searchTitle || videoTitle));
       if (
         currentSource &&
         currentId &&
@@ -792,13 +800,11 @@ function PlayPageClient() {
       setLoadingStage('ready');
       setLoadingMessage('✨ 准备就绪，即将开始播放...');
 
-      // 短暂延迟让用户看到完成状态
-      setTimeout(() => {
-        setLoading(false);
-      }, 1000);
+      setLoading(false);
     };
 
     initAll();
+    return () => unsubscribe?.();
   }, []);
 
   // 播放记录处理

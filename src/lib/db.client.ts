@@ -909,6 +909,21 @@ export async function deleteSearchHistory(keyword: string): Promise<void> {
 
 // ---------------- 收藏相关 API ----------------
 
+// 收藏接口并发去重：同一时刻的多次调用共享同一个请求 Promise，
+// 无论多少卡片同时触发，实际只会发出一次 /api/favorites 请求
+let favoritesFetchPromise: Promise<Record<string, Favorite>> | null = null;
+
+function fetchFavorites(): Promise<Record<string, Favorite>> {
+  if (!favoritesFetchPromise) {
+    favoritesFetchPromise = fetchFromApi<Record<string, Favorite>>(
+      `/api/favorites`
+    ).finally(() => {
+      favoritesFetchPromise = null;
+    });
+  }
+  return favoritesFetchPromise;
+}
+
 /**
  * 获取全部收藏。
  * 数据库存储模式下使用混合缓存策略：优先返回缓存数据，后台异步同步最新数据。
@@ -926,7 +941,7 @@ export async function getAllFavorites(): Promise<Record<string, Favorite>> {
 
     if (cachedData) {
       // 返回缓存数据，同时后台异步更新
-      fetchFromApi<Record<string, Favorite>>(`/api/favorites`)
+      fetchFavorites()
         .then((freshData) => {
           // 只有数据真正不同时才更新缓存
           if (JSON.stringify(cachedData) !== JSON.stringify(freshData)) {
@@ -948,9 +963,7 @@ export async function getAllFavorites(): Promise<Record<string, Favorite>> {
     } else {
       // 缓存为空，直接从 API 获取并缓存
       try {
-        const freshData = await fetchFromApi<Record<string, Favorite>>(
-          `/api/favorites`
-        );
+        const freshData = await fetchFavorites();
         cacheManager.cacheFavorites(freshData);
         return freshData;
       } catch (err) {
@@ -1112,7 +1125,7 @@ export async function isFavorited(
 
     if (cachedFavorites) {
       // 返回缓存数据，同时后台异步更新
-      fetchFromApi<Record<string, Favorite>>(`/api/favorites`)
+      fetchFavorites()
         .then((freshData) => {
           // 只有数据真正不同时才更新缓存
           if (JSON.stringify(cachedFavorites) !== JSON.stringify(freshData)) {
@@ -1134,9 +1147,7 @@ export async function isFavorited(
     } else {
       // 缓存为空，直接从 API 获取并缓存
       try {
-        const freshData = await fetchFromApi<Record<string, Favorite>>(
-          `/api/favorites`
-        );
+        const freshData = await fetchFavorites();
         cacheManager.cacheFavorites(freshData);
         return !!freshData[key];
       } catch (err) {
@@ -1359,7 +1370,7 @@ export function subscribeToDataUpdates<T>(
   callback: (data: T) => void
 ): () => void {
   if (typeof window === 'undefined') {
-    return () => { };
+    return () => {};
   }
 
   const handleUpdate = (event: CustomEvent) => {

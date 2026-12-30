@@ -95,7 +95,7 @@ export async function GET(request: NextRequest) {
   console.log(target);
   try {
     const doubanData = await fetchDoubanData<DoubanRecommendApiResponse>(
-      target
+      target, searchParams.get('auto')
     );
     const list = doubanData.items
       .filter((item) => item.type == 'movie' || item.type == 'tv')

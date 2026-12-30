@@ -3388,9 +3388,9 @@ const SiteConfigComponent = ({ config, refreshConfig }: { config: AdminConfig | 
     Announcement: '',
     SearchDownstreamMaxPage: 1,
     SiteInterfaceCacheTime: 7200,
-    DoubanProxyType: 'cmliussss-cdn-tencent',
+    DoubanProxyType: 'direct',
     DoubanProxy: '',
-    DoubanImageProxyType: 'cmliussss-cdn-tencent',
+    DoubanImageProxyType: 'server',
     DoubanImageProxy: '',
     DisableYellowFilter: false,
     FluidSearch: true,
@@ -3448,12 +3448,12 @@ const SiteConfigComponent = ({ config, refreshConfig }: { config: AdminConfig | 
     if (config?.SiteConfig) {
       setSiteSettings({
         ...config.SiteConfig,
-        DoubanProxyType: config.SiteConfig.DoubanProxyType || 'cmliussss-cdn-tencent',
+        DoubanProxyType: config.SiteConfig.DoubanProxyType || 'direct',
         DoubanProxy: config.SiteConfig.DoubanProxy || '',
         DoubanImageProxyType:
           (config.SiteConfig.DoubanImageProxyType === 'direct' || config.SiteConfig.DoubanImageProxyType === 'img3')
             ? 'server'
-            : (config.SiteConfig.DoubanImageProxyType || 'cmliussss-cdn-tencent'),
+            : (config.SiteConfig.DoubanImageProxyType || 'server'),
         DoubanImageProxy: config.SiteConfig.DoubanImageProxy || '',
         DisableYellowFilter: config.SiteConfig.DisableYellowFilter || false,
         FluidSearch: config.SiteConfig.FluidSearch || true,
@@ -3590,7 +3590,7 @@ const SiteConfigComponent = ({ config, refreshConfig }: { config: AdminConfig | 
           <label
             className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2"
           >
-            豆瓣数据代理
+            豆瓣数据代理（自动选路的首选线路）
           </label>
           <div className='relative' data-dropdown='douban-datasource'>
             {/* 自定义下拉选择框 */}
@@ -3698,7 +3698,7 @@ const SiteConfigComponent = ({ config, refreshConfig }: { config: AdminConfig | 
           <label
             className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2"
           >
-            豆瓣图片代理
+            豆瓣图片代理（自动选路的首选线路）
           </label>
           <div className='relative' data-dropdown='douban-image-proxy'>
             {/* 自定义下拉选择框 */}

@@ -2,31 +2,7 @@
 import he from 'he';
 import Hls from 'hls.js';
 
-function getDoubanImageProxyConfig(): {
-  proxyType:
-  | 'server'
-  | 'cmliussss-cdn-tencent'
-  | 'cmliussss-cdn-ali'
-  | 'custom';
-  proxyUrl: string;
-} {
-  let doubanImageProxyType =
-    localStorage.getItem('doubanImageProxyType') ||
-    (window as any).RUNTIME_CONFIG?.DOUBAN_IMAGE_PROXY_TYPE ||
-    'cmliussss-cdn-tencent';
-  // 兼容历史数据：直连和豆瓣官方精品 CDN 统一使用服务器代理
-  if (doubanImageProxyType === 'direct' || doubanImageProxyType === 'img3') {
-    doubanImageProxyType = 'server';
-  }
-  const doubanImageProxy =
-    localStorage.getItem('doubanImageProxyUrl') ||
-    (window as any).RUNTIME_CONFIG?.DOUBAN_IMAGE_PROXY ||
-    '';
-  return {
-    proxyType: doubanImageProxyType,
-    proxyUrl: doubanImageProxy,
-  };
-}
+import { doubanRoute } from './douban.client';
 
 /**
  * 处理图片 URL，如果设置了图片代理则使用代理
@@ -39,10 +15,12 @@ export function processImageUrl(originalUrl: string): string {
     return originalUrl;
   }
 
-  const { proxyType, proxyUrl } = getDoubanImageProxyConfig();
+  const runtime = (window as any).RUNTIME_CONFIG;
+  const proxyType = doubanRoute('image');
+  const proxyUrl = localStorage.getItem('doubanImageProxyUrl') || runtime?.DOUBAN_IMAGE_PROXY || '';
   switch (proxyType) {
-    case 'server':
-      return `/api/image-proxy?url=${encodeURIComponent(originalUrl)}`;
+    case 'auto':
+      return `/api/image-proxy?url=${encodeURIComponent(originalUrl)}&auto=${encodeURIComponent(runtime?.DOUBAN_IMAGE_PROXY_TYPE || 'server')}`;
     case 'cmliussss-cdn-tencent':
       return originalUrl.replace(
         /img\d+\.doubanio\.com/g,

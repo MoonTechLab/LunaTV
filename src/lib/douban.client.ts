@@ -92,28 +92,34 @@ async function fetchWithTimeout(
   }
 }
 
-function getDoubanProxyConfig(): {
-  proxyType:
-  | 'direct'
-  | 'cors-proxy-zwei'
-  | 'cmliussss-cdn-tencent'
-  | 'cmliussss-cdn-ali'
-  | 'cors-anywhere'
-  | 'custom';
-  proxyUrl: string;
-} {
-  const doubanProxyType =
-    localStorage.getItem('doubanDataSource') ||
-    (window as any).RUNTIME_CONFIG?.DOUBAN_PROXY_TYPE ||
-    'cmliussss-cdn-tencent';
+// 旧版将默认 CDN 写入了本地设置。只用新版的选择记录锁定线路，保留站点指定的自定义代理。
+export function doubanRoute(kind: 'data' | 'image'): string {
+  const data = kind === 'data';
+  const runtime = (window as any).RUNTIME_CONFIG;
+  const preferred = data ? runtime?.DOUBAN_PROXY_TYPE : runtime?.DOUBAN_IMAGE_PROXY_TYPE;
+  const saved = localStorage.getItem(data ? 'doubanDataRoute' : 'doubanImageRoute');
+  return saved || (['custom', 'cors-proxy-zwei', 'cors-anywhere'].includes(preferred) ? preferred : 'auto');
+}
+
+function getDoubanProxyConfig() {
   const doubanProxy =
     localStorage.getItem('doubanProxyUrl') ||
     (window as any).RUNTIME_CONFIG?.DOUBAN_PROXY ||
     '';
   return {
-    proxyType: doubanProxyType,
+    proxyType: doubanRoute('data'),
     proxyUrl: doubanProxy,
   };
+}
+
+async function requestSite(url: string, automatic: boolean): Promise<DoubanResult> {
+  const preferred = (window as any).RUNTIME_CONFIG?.DOUBAN_PROXY_TYPE || 'direct';
+  const response = await fetch(automatic ? url + '&auto=' + encodeURIComponent(preferred) : url);
+  const result = await response.json();
+  if (!response.ok || result.code !== 200 || !Array.isArray(result.list)) {
+    throw new Error(result.error || '获取豆瓣数据失败');
+  }
+  return result;
 }
 
 /**
@@ -208,13 +214,11 @@ export async function getDoubanCategories(
       return fetchDoubanCategories(params, 'https://cors-anywhere.com/');
     case 'custom':
       return fetchDoubanCategories(params, proxyUrl);
-    case 'direct':
     default:
-      const response = await fetch(
-        `/api/douban/categories?kind=${kind}&category=${category}&type=${type}&limit=${pageLimit}&start=${pageStart}`
+      return requestSite(
+        `/api/douban/categories?kind=${kind}&category=${category}&type=${type}&limit=${pageLimit}&start=${pageStart}`,
+        proxyType === 'auto'
       );
-
-      return response.json();
   }
 }
 
@@ -241,13 +245,11 @@ export async function getDoubanList(
       return fetchDoubanList(params, 'https://cors-anywhere.com/');
     case 'custom':
       return fetchDoubanList(params, proxyUrl);
-    case 'direct':
     default:
-      const response = await fetch(
-        `/api/douban?tag=${tag}&type=${type}&pageSize=${pageLimit}&pageStart=${pageStart}`
+      return requestSite(
+        `/api/douban?tag=${encodeURIComponent(tag)}&type=${type}&pageSize=${pageLimit}&pageStart=${pageStart}`,
+        proxyType === 'auto'
       );
-
-      return response.json();
   }
 }
 
@@ -361,13 +363,11 @@ export async function getDoubanRecommends(
       return fetchDoubanRecommends(params, 'https://cors-anywhere.com/');
     case 'custom':
       return fetchDoubanRecommends(params, proxyUrl);
-    case 'direct':
     default:
-      const response = await fetch(
-        `/api/douban/recommends?kind=${kind}&limit=${pageLimit}&start=${pageStart}&category=${category}&format=${format}&region=${region}&year=${year}&platform=${platform}&sort=${sort}&label=${label}`
+      return requestSite(
+        `/api/douban/recommends?kind=${kind}&limit=${pageLimit}&start=${pageStart}&category=${category}&format=${format}&region=${region}&year=${year}&platform=${platform}&sort=${sort}&label=${label}`,
+        proxyType === 'auto'
       );
-
-      return response.json();
   }
 }
 

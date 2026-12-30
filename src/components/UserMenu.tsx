@@ -18,6 +18,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { getAuthInfoFromBrowserCookie } from '@/lib/auth';
+import { doubanRoute } from '@/lib/douban.client';
 import { CURRENT_VERSION } from '@/lib/version';
 import { checkForUpdates, UpdateStatus } from '@/lib/version_check';
 
@@ -67,8 +68,8 @@ export const UserMenu: React.FC = () => {
   const [enableOptimization, setEnableOptimization] = useState(true);
   const [fluidSearch, setFluidSearch] = useState(true);
   const [liveDirectConnect, setLiveDirectConnect] = useState(false);
-  const [doubanDataSource, setDoubanDataSource] = useState('cmliussss-cdn-tencent');
-  const [doubanImageProxyType, setDoubanImageProxyType] = useState('cmliussss-cdn-tencent');
+  const [doubanDataSource, setDoubanDataSource] = useState('auto');
+  const [doubanImageProxyType, setDoubanImageProxyType] = useState('auto');
   const [doubanImageProxyUrl, setDoubanImageProxyUrl] = useState('');
   const [isDoubanDropdownOpen, setIsDoubanDropdownOpen] = useState(false);
   const [isDoubanImageProxyDropdownOpen, setIsDoubanImageProxyDropdownOpen] =
@@ -76,6 +77,7 @@ export const UserMenu: React.FC = () => {
 
   // 豆瓣数据源选项
   const doubanDataSourceOptions = [
+    { value: 'auto', label: '自动选路（推荐）' },
     { value: 'direct', label: '直连（服务器直接请求豆瓣）' },
     { value: 'cors-proxy-zwei', label: 'Cors Proxy By Zwei' },
     {
@@ -88,6 +90,7 @@ export const UserMenu: React.FC = () => {
 
   // 豆瓣图片代理选项
   const doubanImageProxyTypeOptions = [
+    { value: 'auto', label: '自动选路（推荐）' },
     { value: 'server', label: '服务器代理（由服务器代理请求豆瓣）' },
     {
       value: 'cmliussss-cdn-tencent',
@@ -134,14 +137,7 @@ export const UserMenu: React.FC = () => {
         setDefaultAggregateSearch(JSON.parse(savedAggregateSearch));
       }
 
-      const savedDoubanDataSource = localStorage.getItem('doubanDataSource');
-      const defaultDoubanProxyType =
-        (window as any).RUNTIME_CONFIG?.DOUBAN_PROXY_TYPE || 'cmliussss-cdn-tencent';
-      if (savedDoubanDataSource !== null) {
-        setDoubanDataSource(savedDoubanDataSource);
-      } else if (defaultDoubanProxyType) {
-        setDoubanDataSource(defaultDoubanProxyType);
-      }
+      setDoubanDataSource(doubanRoute('data'));
 
       const savedDoubanProxyUrl = localStorage.getItem('doubanProxyUrl');
       const defaultDoubanProxy =
@@ -152,19 +148,7 @@ export const UserMenu: React.FC = () => {
         setDoubanProxyUrl(defaultDoubanProxy);
       }
 
-      const savedDoubanImageProxyType = localStorage.getItem(
-        'doubanImageProxyType'
-      );
-      const defaultDoubanImageProxyType =
-        (window as any).RUNTIME_CONFIG?.DOUBAN_IMAGE_PROXY_TYPE || 'cmliussss-cdn-tencent';
-      // 兼容历史数据：直连和豆瓣官方精品 CDN 统一使用服务器代理
-      const normalizeImageProxyType = (type: string) =>
-        type === 'direct' || type === 'img3' ? 'server' : type;
-      if (savedDoubanImageProxyType !== null) {
-        setDoubanImageProxyType(normalizeImageProxyType(savedDoubanImageProxyType));
-      } else if (defaultDoubanImageProxyType) {
-        setDoubanImageProxyType(normalizeImageProxyType(defaultDoubanImageProxyType));
-      }
+      setDoubanImageProxyType(doubanRoute('image'));
 
       const savedDoubanImageProxyUrl = localStorage.getItem(
         'doubanImageProxyUrl'
@@ -383,14 +367,14 @@ export const UserMenu: React.FC = () => {
   const handleDoubanDataSourceChange = (value: string) => {
     setDoubanDataSource(value);
     if (typeof window !== 'undefined') {
-      localStorage.setItem('doubanDataSource', value);
+      localStorage.setItem('doubanDataRoute', value);
     }
   };
 
   const handleDoubanImageProxyTypeChange = (value: string) => {
     setDoubanImageProxyType(value);
     if (typeof window !== 'undefined') {
-      localStorage.setItem('doubanImageProxyType', value);
+      localStorage.setItem('doubanImageRoute', value);
     }
   };
 
@@ -421,15 +405,8 @@ export const UserMenu: React.FC = () => {
   };
 
   const handleResetSettings = () => {
-    const defaultDoubanProxyType =
-      (window as any).RUNTIME_CONFIG?.DOUBAN_PROXY_TYPE || 'cmliussss-cdn-tencent';
     const defaultDoubanProxy =
       (window as any).RUNTIME_CONFIG?.DOUBAN_PROXY || '';
-    let defaultDoubanImageProxyType =
-      (window as any).RUNTIME_CONFIG?.DOUBAN_IMAGE_PROXY_TYPE || 'cmliussss-cdn-tencent';
-    if (defaultDoubanImageProxyType === 'direct' || defaultDoubanImageProxyType === 'img3') {
-      defaultDoubanImageProxyType = 'server';
-    }
     const defaultDoubanImageProxyUrl =
       (window as any).RUNTIME_CONFIG?.DOUBAN_IMAGE_PROXY || '';
     const defaultFluidSearch =
@@ -440,8 +417,8 @@ export const UserMenu: React.FC = () => {
     setFluidSearch(defaultFluidSearch);
     setLiveDirectConnect(false);
     setDoubanProxyUrl(defaultDoubanProxy);
-    setDoubanDataSource(defaultDoubanProxyType);
-    setDoubanImageProxyType(defaultDoubanImageProxyType);
+    setDoubanDataSource('auto');
+    setDoubanImageProxyType('auto');
     setDoubanImageProxyUrl(defaultDoubanImageProxyUrl);
 
     if (typeof window !== 'undefined') {
@@ -450,8 +427,8 @@ export const UserMenu: React.FC = () => {
       localStorage.setItem('fluidSearch', JSON.stringify(defaultFluidSearch));
       localStorage.setItem('liveDirectConnect', JSON.stringify(false));
       localStorage.setItem('doubanProxyUrl', defaultDoubanProxy);
-      localStorage.setItem('doubanDataSource', defaultDoubanProxyType);
-      localStorage.setItem('doubanImageProxyType', defaultDoubanImageProxyType);
+      localStorage.setItem('doubanDataRoute', 'auto');
+      localStorage.setItem('doubanImageRoute', 'auto');
       localStorage.setItem('doubanImageProxyUrl', defaultDoubanImageProxyUrl);
     }
   };
@@ -661,7 +638,7 @@ export const UserMenu: React.FC = () => {
                   豆瓣数据代理
                 </h4>
                 <p className='text-xs text-gray-500 dark:text-gray-400 mt-1'>
-                  选择获取豆瓣数据的方式
+                  自动模式会在请求慢或失败时换线。手动选择后固定线路，刷新页面生效。
                 </p>
               </div>
               <div className='relative' data-dropdown='douban-datasource'>
@@ -762,7 +739,7 @@ export const UserMenu: React.FC = () => {
                   豆瓣图片代理
                 </h4>
                 <p className='text-xs text-gray-500 dark:text-gray-400 mt-1'>
-                  选择获取豆瓣图片的方式
+                  海报独立选路，不影响列表。手动选择后固定线路，刷新页面生效。
                 </p>
               </div>
               <div className='relative' data-dropdown='douban-image-proxy'>

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 
+import { fetchDoubanPoster } from '@/lib/douban';
 import { checkImageProxyTarget, isImageContentType } from '@/lib/proxy-guard';
 
 export const runtime = 'nodejs';
@@ -20,13 +21,23 @@ export async function GET(request: Request) {
   }
 
   try {
-    const imageResponse = await fetch(imageUrl, {
-      headers: {
-        Referer: 'https://movie.douban.com/',
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36',
-      },
-    });
+    const requestHeaders = {
+      Referer: 'https://movie.douban.com/',
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36',
+    };
+    const preference = searchParams.get('auto');
+    const image = new URL(imageUrl);
+    const isPoster =
+      /^img\d+\.doubanio\.com$/.test(image.hostname) &&
+      image.protocol === 'https:' &&
+      !image.port &&
+      !image.username &&
+      !image.password;
+    const imageResponse =
+      preference && isPoster
+        ? await fetchDoubanPoster(imageUrl, requestHeaders, preference)
+        : await fetch(imageUrl, { headers: requestHeaders });
 
     if (!imageResponse.ok) {
       return NextResponse.json(

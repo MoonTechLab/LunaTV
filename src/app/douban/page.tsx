@@ -26,7 +26,9 @@ function DoubanPageClient() {
   const [doubanData, setDoubanData] = useState<DoubanItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(0);
-  const [hasMore, setHasMore] = useState(true);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [selectorsReady, setSelectorsReady] = useState(false);
   const observerRef = useRef<IntersectionObserver | null>(null);
@@ -264,7 +266,8 @@ function DoubanPageClient() {
       // 确保在加载初始数据时重置页面状态
       setDoubanData([]);
       setCurrentPage(0);
-      setHasMore(true);
+      setLoadFailed(false);
+      setHasMore(false);
       setIsLoadingMore(false);
 
       let data: DoubanResult;
@@ -373,7 +376,11 @@ function DoubanPageClient() {
       }
     } catch (err) {
       console.error(err);
-      setLoading(false); // 发生错误时总是停止loading状态
+      if (isSnapshotEqual(requestSnapshot, currentParamsRef.current)) {
+        setHasMore(false);
+        setLoadFailed(true);
+        setLoading(false);
+      }
     }
   }, [
     type,
@@ -421,6 +428,7 @@ function DoubanPageClient() {
   // 单独处理 currentPage 变化（加载更多）
   useEffect(() => {
     if (currentPage > 0) {
+      setLoadFailed(false);
       const fetchMoreData = async () => {
         // 创建当前参数的快照
         const requestSnapshot = {
@@ -531,6 +539,10 @@ function DoubanPageClient() {
           }
         } catch (err) {
           console.error(err);
+          if (isSnapshotEqual(requestSnapshot, currentParamsRef.current)) {
+            setLoadFailed(true);
+            setHasMore(false);
+          }
         } finally {
           setIsLoadingMore(false);
         }
@@ -540,6 +552,7 @@ function DoubanPageClient() {
     }
   }, [
     currentPage,
+    retry,
     type,
     primarySelection,
     secondarySelection,
@@ -807,12 +820,24 @@ function DoubanPageClient() {
           )}
 
           {/* 没有更多数据提示 */}
-          {!hasMore && doubanData.length > 0 && (
+          {!hasMore && !loadFailed && doubanData.length > 0 && (
             <div className='text-center text-gray-500 py-8'>已加载全部内容</div>
           )}
 
           {/* 空状态 */}
-          {!loading && doubanData.length === 0 && (
+          {!loading && loadFailed && (
+            <div role='alert' className='py-8 text-center text-gray-500'>
+              暂时无法加载内容
+              <button
+                type='button'
+                className='ml-3 text-green-600 hover:underline'
+                onClick={() => currentPage ? setRetry(n => n + 1) : loadInitialData()}
+              >
+                重试
+              </button>
+            </div>
+          )}
+          {!loading && !loadFailed && doubanData.length === 0 && (
             <div className='text-center text-gray-500 py-8'>暂无相关内容</div>
           )}
         </div>

@@ -61,7 +61,7 @@ export async function GET(request: Request) {
 
   try {
     // 调用豆瓣 API
-    const doubanData = await fetchDoubanData<DoubanApiResponse>(target);
+    const doubanData = await fetchDoubanData<DoubanApiResponse>(target, searchParams.get('auto'));
 
     // 转换数据格式
     const list: DoubanItem[] = doubanData.subjects.map((item) => ({
